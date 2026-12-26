@@ -21,6 +21,8 @@ public sealed class BecoFile
 {
     public const uint Magic = 0x00112233;
 
+    internal const int HeaderSize = 0x10;
+
     /// <summary>World X of column 0's western edge.</summary>
     public const float OriginX = -5000f;
 
@@ -30,6 +32,9 @@ public sealed class BecoFile
     public int Width { get; }
     public int Height { get; }
 
+    /// <summary>The side of a cell in metres, as the file gives it: 1 in the game's own maps.</summary>
+    public int MetresPerCell { get; }
+
     /// <summary>The largest area id present.</summary>
     public int MaxId { get; }
 
@@ -37,10 +42,11 @@ public sealed class BecoFile
     private readonly ushort[] _lengths;
     private readonly int[] _rowStart;
 
-    private BecoFile(int width, int height, int maxId, ushort[] ids, ushort[] lengths, int[] rowStart)
+    internal BecoFile(int width, int height, int metresPerCell, int maxId, ushort[] ids, ushort[] lengths, int[] rowStart)
     {
         Width = width;
         Height = height;
+        MetresPerCell = metresPerCell;
         MaxId = maxId;
         _ids = ids;
         _lengths = lengths;
@@ -50,14 +56,19 @@ public sealed class BecoFile
     /// <summary>How many runs the file stores.</summary>
     public int RunCount => _ids.Length;
 
+    internal ReadOnlySpan<ushort> Ids => _ids;
+    internal ReadOnlySpan<ushort> Lengths => _lengths;
+    internal ReadOnlySpan<int> RowStart => _rowStart;
+
     /// <summary>Reads a decompressed file. Throws <see cref="InvalidDataException"/> if it is not one.</summary>
     public static BecoFile Parse(ReadOnlySpan<byte> data, int width = 10000)
     {
-        if (data.Length < 0x10 || BinaryPrimitives.ReadUInt32LittleEndian(data) != Magic)
+        if (data.Length < HeaderSize || BinaryPrimitives.ReadUInt32LittleEndian(data) != Magic)
             throw new InvalidDataException("Not a BECO file.");
 
         int rows = (int)BinaryPrimitives.ReadUInt32LittleEndian(data[4..]);
-        int runsAt = 0x10 + rows * 4;
+        int metresPerCell = (int)BinaryPrimitives.ReadUInt32LittleEndian(data[8..]);
+        int runsAt = HeaderSize + rows * 4;
         if (rows <= 0 || runsAt > data.Length)
             throw new InvalidDataException("The BECO row table runs past the end of the file.");
 
@@ -85,7 +96,7 @@ public sealed class BecoFile
         if (row != rows || filled != 0)
             throw new InvalidDataException($"The BECO runs fill {row} of {rows} rows.");
 
-        return new BecoFile(width, rows, max, ids, lengths, rowStart);
+        return new BecoFile(width, rows, metresPerCell, max, ids, lengths, rowStart);
     }
 
     /// <summary>The area at a cell, or -1 outside the map.</summary>
